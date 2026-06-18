@@ -92,28 +92,37 @@ export default function SimulationPanel({
         Test String
       </h3>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: validationError ? 8 : 16 }}>
-        <input
-          className="input input-mono"
-          placeholder='Masukkan string (kosong = ε)'
-          value={inputStr}
-          onChange={(e) => handleInputChange(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleTest()}
-          style={{
-            flex: 1,
-            ...(validationError ? { borderColor: 'var(--error)', boxShadow: '0 0 0 2px var(--error-glow)' } : {}),
-          }}
-        />
-        <button className="btn btn-primary" onClick={handleTest} disabled={!!validationError}>
-          Test
-        </button>
-      </div>
-
-      {validationError && (
-        <div style={{ padding: '8px 12px', background: 'var(--error-glow)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--error)', fontSize: 12, marginBottom: 16 }}>
-          {validationError}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: validationError ? 8 : 16 }}>
+        <label htmlFor="test-input" className="label" style={{ cursor: 'pointer', marginBottom: 0 }}>
+          String Input
+        </label>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <input
+              id="test-input"
+              name="test-input"
+              autoComplete="off"
+              spellCheck={false}
+              className="input input-mono"
+              placeholder='e.g., abba… (kosongkan untuk ε)'
+              value={inputStr}
+              onChange={(e) => handleInputChange(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleTest()}
+              style={{
+                ...(validationError ? { borderColor: 'var(--error)', boxShadow: '0 0 0 2px var(--error-glow)' } : {}),
+              }}
+            />
+            {validationError && (
+              <span style={{ fontSize: '12px', color: 'var(--error)' }} aria-live="polite">
+                {validationError}
+              </span>
+            )}
+          </div>
+          <button type="button" className="btn btn-primary" onClick={handleTest} disabled={!!validationError}>
+            Test String
+          </button>
         </div>
-      )}
+      </div>
 
       {alphabet && alphabet.length > 0 && (
         <div style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 12, marginTop: -8 }}>
@@ -191,6 +200,7 @@ export default function SimulationPanel({
                 }}
               >
                 <button
+                  type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() => goToStep(-1)}
                   disabled={isPlaying}
@@ -198,6 +208,7 @@ export default function SimulationPanel({
                   Reset
                 </button>
                 <button
+                  type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() =>
                     goToStep(Math.max(-1, currentStep - 1))
@@ -207,6 +218,7 @@ export default function SimulationPanel({
                   ◀ Prev
                 </button>
                 <button
+                  type="button"
                   className="btn btn-primary btn-sm"
                   onClick={playAll}
                   disabled={isPlaying}
@@ -214,6 +226,7 @@ export default function SimulationPanel({
                   {isPlaying ? 'Playing...' : 'Play All'}
                 </button>
                 <button
+                  type="button"
                   className="btn btn-secondary btn-sm"
                   onClick={() =>
                     goToStep(

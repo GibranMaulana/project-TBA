@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useCallback, useMemo } from 'react';
+import { useState, useCallback } from 'react';
 import type { DFA } from '@/lib/automata/types';
+import TokenInput from './ui/TokenInput';
 
 interface DFAInputProps {
   onSubmit: (dfa: DFA) => void;
@@ -70,31 +71,17 @@ export default function DFAInput({
   label = 'Input DFA',
   initialDFA,
 }: DFAInputProps) {
-  const [statesStr, setStatesStr] = useState(
-    initialDFA?.states.join(', ') ?? ''
-  );
-  const [alphabetStr, setAlphabetStr] = useState(
-    initialDFA?.alphabet.join(', ') ?? ''
-  );
+  const [states, setStates] = useState<string[]>(initialDFA?.states ?? []);
+  const [alphabet, setAlphabet] = useState<string[]>(initialDFA?.alphabet ?? []);
   const [startState, setStartState] = useState(initialDFA?.startState ?? '');
-  const [acceptStatesStr, setAcceptStatesStr] = useState(
-    initialDFA?.acceptStates.join(', ') ?? ''
-  );
+  const [acceptStates, setAcceptStates] = useState<string[]>(initialDFA?.acceptStates ?? []);
   const [transitions, setTransitions] = useState<
     Record<string, Record<string, string>>
   >(initialDFA?.transitions ?? {});
+  
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({});
-
-  const states = useMemo(
-    () => statesStr.split(',').map((s) => s.trim()).filter(Boolean),
-    [statesStr]
-  );
-  const alphabet = useMemo(
-    () => alphabetStr.split(',').map((s) => s.trim()).filter(Boolean),
-    [alphabetStr]
-  );
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | boolean>>({});
 
   const updateTransition = useCallback(
     (state: string, symbol: string, value: string) => {
@@ -108,10 +95,10 @@ export default function DFAInput({
 
   const loadExample = useCallback(
     (example: (typeof EXAMPLE_DFAS)[number]) => {
-      setStatesStr(example.dfa.states.join(', '));
-      setAlphabetStr(example.dfa.alphabet.join(', '));
+      setStates(example.dfa.states);
+      setAlphabet(example.dfa.alphabet);
       setStartState(example.dfa.startState);
-      setAcceptStatesStr(example.dfa.acceptStates.join(', '));
+      setAcceptStates(example.dfa.acceptStates);
       setTransitions(example.dfa.transitions);
       setErrors([]);
       setWarnings([]);
@@ -130,21 +117,34 @@ export default function DFAInput({
     [transitions, states]
   );
 
+  const focusFirstError = (fErrs: Record<string, string | boolean>) => {
+    const fieldOrder = ['states', 'alphabet', 'startState', 'acceptStates'];
+    for (const key of fieldOrder) {
+      if (fErrs[key]) {
+        const el = document.getElementById(`dfa-${key}`);
+        if (el) {
+          el.focus();
+          break;
+        }
+      }
+    }
+  };
+
   const handleSubmit = () => {
     const errs: string[] = [];
     const warns: string[] = [];
-    const fErrs: Record<string, boolean> = {};
+    const fErrs: Record<string, string | boolean> = {};
 
     // 1. States
     if (states.length === 0) {
       errs.push('States (Q) tidak boleh kosong.');
-      fErrs['states'] = true;
+      fErrs['states'] = 'States (Q) tidak boleh kosong.';
     } else {
       const seen = new Set<string>();
       for (const s of states) {
         if (seen.has(s)) {
           errs.push(`State "${s}" duplikat. Setiap state harus unik.`);
-          fErrs['states'] = true;
+          fErrs['states'] = `State "${s}" duplikat.`;
         }
         seen.add(s);
       }
@@ -153,17 +153,17 @@ export default function DFAInput({
     // 2. Alphabet
     if (alphabet.length === 0) {
       errs.push('Alphabet (Σ) tidak boleh kosong.');
-      fErrs['alphabet'] = true;
+      fErrs['alphabet'] = 'Alphabet (Σ) tidak boleh kosong.';
     } else {
       const seen = new Set<string>();
       for (const a of alphabet) {
         if (seen.has(a)) {
           errs.push(`Simbol "${a}" duplikat di alphabet.`);
-          fErrs['alphabet'] = true;
+          fErrs['alphabet'] = `Simbol "${a}" duplikat.`;
         }
         if (a.length !== 1) {
           errs.push(`Simbol alphabet harus 1 karakter, ditemukan: "${a}".`);
-          fErrs['alphabet'] = true;
+          fErrs['alphabet'] = `Simbol "${a}" bukan 1 karakter.`;
         }
         seen.add(a);
       }
@@ -172,22 +172,20 @@ export default function DFAInput({
     // 3. Start state
     if (!startState) {
       errs.push('Start state (q₀) tidak boleh kosong.');
-      fErrs['startState'] = true;
+      fErrs['startState'] = 'Start state (q₀) tidak boleh kosong.';
     } else if (states.length > 0 && !states.includes(startState)) {
       errs.push(`Start state "${startState}" harus merupakan salah satu state di Q.`);
-      fErrs['startState'] = true;
+      fErrs['startState'] = `Harus berupa salah satu state di Q.`;
     }
 
     // 4. Accept states
-    const acceptStates = acceptStatesStr.split(',').map((s) => s.trim()).filter(Boolean);
     if (acceptStates.length === 0) {
       warns.push('Accept states (F) kosong. DFA tidak akan menerima string apapun.');
-      fErrs['acceptStates'] = true;
     } else {
       for (const a of acceptStates) {
         if (states.length > 0 && !states.includes(a)) {
           errs.push(`Accept state "${a}" bukan merupakan state di Q.`);
-          fErrs['acceptStates'] = true;
+          fErrs['acceptStates'] = `State "${a}" bukan bagian dari Q.`;
         }
       }
     }
@@ -213,9 +211,19 @@ export default function DFAInput({
     setErrors(errs);
     setWarnings(warns);
     setFieldErrors(fErrs);
-    if (errs.length > 0) return;
+    if (errs.length > 0) {
+      setTimeout(() => focusFirstError(fErrs), 0);
+      return;
+    }
 
     onSubmit({ states, alphabet, transitions, startState, acceptStates });
+  };
+
+  const handleInputKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSubmit();
+    }
   };
 
   return (
@@ -224,7 +232,7 @@ export default function DFAInput({
         <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{label}</h3>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {EXAMPLE_DFAS.map((ex) => (
-            <button key={ex.name} className="btn btn-secondary btn-sm" onClick={() => loadExample(ex)} title={ex.name}>
+            <button key={ex.name} type="button" className="btn btn-secondary btn-sm" onClick={() => loadExample(ex)} title={ex.name}>
               {ex.name}
             </button>
           ))}
@@ -233,56 +241,58 @@ export default function DFAInput({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
         <div>
-          <label className="label">States (Q) <span style={{ color: 'var(--error)' }}>*</span></label>
-          <input
-            className="input input-mono"
-            placeholder="q0, q1, q2"
-            value={statesStr}
-            onChange={(e) => { setStatesStr(e.target.value); setFieldErrors((p) => ({ ...p, states: false })); }}
-            style={fieldErrors['states'] ? errorStyle : undefined}
+          <TokenInput
+            id="dfa-states"
+            label={<>States (Q)</>}
+            value={states}
+            onChange={(val) => { setStates(val); setFieldErrors((p) => ({ ...p, states: false })); }}
+            placeholder="e.g., q0, q1…"
+            error={fieldErrors['states']}
+            required
           />
-          {states.length > 0 && (
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-              {states.length} state terdefinisi
-            </span>
-          )}
         </div>
         <div>
-          <label className="label">Alphabet (Σ) <span style={{ color: 'var(--error)' }}>*</span></label>
-          <input
-            className="input input-mono"
-            placeholder="a, b"
-            value={alphabetStr}
-            onChange={(e) => { setAlphabetStr(e.target.value); setFieldErrors((p) => ({ ...p, alphabet: false })); }}
-            style={fieldErrors['alphabet'] ? errorStyle : undefined}
+          <TokenInput
+            id="dfa-alphabet"
+            label={<>Alphabet (Σ)</>}
+            value={alphabet}
+            onChange={(val) => { setAlphabet(val); setFieldErrors((p) => ({ ...p, alphabet: false })); }}
+            placeholder="e.g., a, b…"
+            error={fieldErrors['alphabet']}
+            required
           />
-          {alphabet.length > 0 && (
-            <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, display: 'block' }}>
-              {alphabet.length} simbol: {`{${alphabet.join(', ')}}`}
-            </span>
-          )}
         </div>
-        <div>
-          <label className="label">Start State (q₀) <span style={{ color: 'var(--error)' }}>*</span></label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label htmlFor="dfa-startState" className="label" style={{ cursor: 'pointer', marginBottom: 0 }}>
+            Start State (q₀) <span style={{ color: 'var(--error)' }}>*</span>
+          </label>
           <input
+            id="dfa-startState"
+            name="dfa-startState"
+            autoComplete="off"
+            spellCheck={false}
             className="input input-mono"
-            placeholder="q0"
+            placeholder="e.g., q0…"
             value={startState}
             onChange={(e) => { setStartState(e.target.value.trim()); setFieldErrors((p) => ({ ...p, startState: false })); }}
+            onKeyDown={handleInputKeyDown}
             style={fieldErrors['startState'] ? errorStyle : undefined}
           />
-          {startState && states.length > 0 && !states.includes(startState) && (
+          {typeof fieldErrors['startState'] === 'string' && (
+            <span style={{ fontSize: '12px', color: 'var(--error)' }}>{fieldErrors['startState']}</span>
+          )}
+          {startState && states.length > 0 && !states.includes(startState) && !fieldErrors['startState'] && (
             <span style={warningBadge}>&quot;{startState}&quot; belum ada di daftar states</span>
           )}
         </div>
         <div>
-          <label className="label">Accept States (F)</label>
-          <input
-            className="input input-mono"
-            placeholder="q2"
-            value={acceptStatesStr}
-            onChange={(e) => { setAcceptStatesStr(e.target.value); setFieldErrors((p) => ({ ...p, acceptStates: false })); }}
-            style={fieldErrors['acceptStates'] ? { borderColor: 'var(--warning)' } : undefined}
+          <TokenInput
+            id="dfa-acceptStates"
+            label={<>Accept States (F)</>}
+            value={acceptStates}
+            onChange={(val) => { setAcceptStates(val); setFieldErrors((p) => ({ ...p, acceptStates: false })); }}
+            placeholder="e.g., q2…"
+            error={fieldErrors['acceptStates']}
           />
         </div>
       </div>
@@ -304,7 +314,7 @@ export default function DFAInput({
                   <td>
                     <span className="mono" style={{ fontWeight: 600 }}>
                       {state === startState && '→ '}
-                      {acceptStatesStr.split(',').map((s) => s.trim()).includes(state) && '* '}
+                      {acceptStates.includes(state) && '* '}
                       {state}
                     </span>
                   </td>
@@ -313,10 +323,15 @@ export default function DFAInput({
                     return (
                       <td key={sym}>
                         <input
+                          id={`dfa-trans-${state}-${sym}`}
+                          name={`dfa-trans-${state}-${sym}`}
+                          autoComplete="off"
+                          spellCheck={false}
                           placeholder="—"
                           value={transitions[state]?.[sym] ?? ''}
                           onChange={(e) => updateTransition(state, sym, e.target.value)}
-                          style={err ? { borderColor: 'var(--error)', color: 'var(--error)' } : undefined}
+                          onKeyDown={handleInputKeyDown}
+                          style={err ? { borderColor: 'var(--error)', color: 'var(--error)', boxShadow: '0 0 0 2px var(--error-glow)' } : undefined}
                           title={err ?? undefined}
                         />
                       </td>
@@ -329,25 +344,25 @@ export default function DFAInput({
         </div>
       )}
 
-      {/* Errors */}
+      {/* Global Errors / Warnings */}
       {errors.length > 0 && (
-        <div style={{ padding: '12px 14px', background: 'var(--error-glow)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--error)', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: '12px 14px', background: 'var(--error-glow)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--error)', fontSize: 13, marginBottom: 12 }} aria-live="polite">
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Terdapat error:</div>
           {errors.map((e, i) => (
             <div key={i} style={{ marginBottom: i < errors.length - 1 ? 4 : 0 }}>• {e}</div>
           ))}
         </div>
       )}
 
-      {/* Warnings */}
       {warnings.length > 0 && errors.length === 0 && (
-        <div style={{ padding: '12px 14px', background: 'rgba(245, 158, 11, 0.08)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--warning)', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: '12px 14px', background: 'rgba(245, 158, 11, 0.08)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--warning)', fontSize: 13, marginBottom: 12 }} aria-live="polite">
           {warnings.map((w, i) => (
             <div key={i} style={{ marginBottom: i < warnings.length - 1 ? 4 : 0 }}>• {w}</div>
           ))}
         </div>
       )}
 
-      <button className="btn btn-primary" onClick={handleSubmit}>Set DFA</button>
+      <button type="button" className="btn btn-primary" onClick={handleSubmit}>Update DFA Configuration</button>
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useCallback, useMemo } from 'react';
 import type { NFA } from '@/lib/automata/types';
 import { EPSILON } from '@/lib/automata/types';
+import TokenInput from './ui/TokenInput';
 
 interface NFAInputProps {
   onSubmit: (nfa: NFA) => void;
@@ -64,22 +65,15 @@ export default function NFAInput({
   label = 'Input NFA',
   initialNFA,
 }: NFAInputProps) {
-  const [statesStr, setStatesStr] = useState(
-    initialNFA?.states.join(', ') ?? ''
-  );
-  const [alphabetStr, setAlphabetStr] = useState(
-    initialNFA?.alphabet.join(', ') ?? ''
-  );
+  const [states, setStates] = useState<string[]>(initialNFA?.states ?? []);
+  const [alphabet, setAlphabet] = useState<string[]>(initialNFA?.alphabet ?? []);
   const [startState, setStartState] = useState(initialNFA?.startState ?? '');
-  const [acceptStatesStr, setAcceptStatesStr] = useState(
-    initialNFA?.acceptStates.join(', ') ?? ''
-  );
+  const [acceptStates, setAcceptStates] = useState<string[]>(initialNFA?.acceptStates ?? []);
   const [hasEpsilon, setHasEpsilon] = useState(false);
   const [transitions, setTransitions] = useState<
     Record<string, Record<string, string>>
   >(() => {
     if (!initialNFA) return {};
-    // Convert NFA transitions (string[]) to comma-separated strings for inputs
     const t: Record<string, Record<string, string>> = {};
     for (const [state, trans] of Object.entries(initialNFA.transitions)) {
       t[state] = {};
@@ -89,20 +83,11 @@ export default function NFAInput({
     }
     return t;
   });
+  
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, boolean>>({});
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string | boolean>>({});
 
-  const states = useMemo(
-    () => statesStr.split(',').map((s) => s.trim()).filter(Boolean),
-    [statesStr]
-  );
-  const alphabet = useMemo(
-    () => alphabetStr.split(',').map((s) => s.trim()).filter(Boolean),
-    [alphabetStr]
-  );
-
-  // All symbols including optional epsilon
   const allSymbols = useMemo(
     () => (hasEpsilon ? [...alphabet, EPSILON] : alphabet),
     [alphabet, hasEpsilon]
@@ -120,11 +105,11 @@ export default function NFAInput({
 
   const loadExample = useCallback(
     (example: (typeof EXAMPLE_NFAS)[number]) => {
-      setStatesStr(example.nfa.states.join(', '));
-      setAlphabetStr(example.nfa.alphabet.join(', '));
+      setStates(example.nfa.states);
+      setAlphabet(example.nfa.alphabet);
       setStartState(example.nfa.startState);
-      setAcceptStatesStr(example.nfa.acceptStates.join(', '));
-      // Check if example has epsilon transitions
+      setAcceptStates(example.nfa.acceptStates);
+      
       let hasEps = false;
       const t: Record<string, Record<string, string>> = {};
       for (const [state, trans] of Object.entries(example.nfa.transitions)) {
@@ -143,20 +128,33 @@ export default function NFAInput({
     []
   );
 
+  const focusFirstError = (fErrs: Record<string, string | boolean>) => {
+    const fieldOrder = ['states', 'alphabet', 'startState', 'acceptStates'];
+    for (const key of fieldOrder) {
+      if (fErrs[key]) {
+        const el = document.getElementById(`nfa-${key}`);
+        if (el) {
+          el.focus();
+          break;
+        }
+      }
+    }
+  };
+
   const handleSubmit = () => {
     const errs: string[] = [];
     const warns: string[] = [];
-    const fErrs: Record<string, boolean> = {};
+    const fErrs: Record<string, string | boolean> = {};
 
     if (states.length === 0) {
       errs.push('States (Q) tidak boleh kosong.');
-      fErrs['states'] = true;
+      fErrs['states'] = 'States (Q) tidak boleh kosong.';
     } else {
       const seen = new Set<string>();
       for (const s of states) {
         if (seen.has(s)) {
           errs.push(`State "${s}" duplikat.`);
-          fErrs['states'] = true;
+          fErrs['states'] = `State "${s}" duplikat.`;
         }
         seen.add(s);
       }
@@ -164,38 +162,34 @@ export default function NFAInput({
 
     if (alphabet.length === 0) {
       errs.push('Alphabet (Σ) tidak boleh kosong.');
-      fErrs['alphabet'] = true;
+      fErrs['alphabet'] = 'Alphabet (Σ) tidak boleh kosong.';
     }
 
     if (!startState) {
       errs.push('Start state (q₀) tidak boleh kosong.');
-      fErrs['startState'] = true;
+      fErrs['startState'] = 'Start state (q₀) tidak boleh kosong.';
     } else if (states.length > 0 && !states.includes(startState)) {
       errs.push(`Start state "${startState}" bukan state yang valid.`);
-      fErrs['startState'] = true;
+      fErrs['startState'] = `Bukan state yang valid.`;
     }
 
-    const acceptStates = acceptStatesStr.split(',').map((s) => s.trim()).filter(Boolean);
     if (acceptStates.length === 0) {
       warns.push('Accept states (F) kosong.');
-      fErrs['acceptStates'] = true;
     } else {
       for (const a of acceptStates) {
         if (states.length > 0 && !states.includes(a)) {
           errs.push(`Accept state "${a}" bukan state yang valid.`);
-          fErrs['acceptStates'] = true;
+          fErrs['acceptStates'] = `State "${a}" bukan state yang valid.`;
         }
       }
     }
 
-    // Build NFA transitions: parse comma-separated targets
     const nfaTransitions: Record<string, Record<string, string[]>> = {};
     for (const state of states) {
       nfaTransitions[state] = {};
       for (const sym of allSymbols) {
         const raw = transitions[state]?.[sym] ?? '';
         const targets = raw.split(',').map((s) => s.trim()).filter(Boolean);
-        // Validate each target
         for (const t of targets) {
           if (!states.includes(t)) {
             errs.push(`Transisi δ(${state}, ${sym === EPSILON ? 'ε' : sym}) → "${t}" bukan state yang valid.`);
@@ -208,7 +202,10 @@ export default function NFAInput({
     setErrors(errs);
     setWarnings(warns);
     setFieldErrors(fErrs);
-    if (errs.length > 0) return;
+    if (errs.length > 0) {
+      setTimeout(() => focusFirstError(fErrs), 0);
+      return;
+    }
 
     onSubmit({
       states,
@@ -219,13 +216,20 @@ export default function NFAInput({
     });
   };
 
+  const handleInputKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleSubmit();
+    }
+  };
+
   return (
     <div className="glass-card animate-fade-in" style={{ padding: 24 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
         <h3 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>{label}</h3>
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
           {EXAMPLE_NFAS.map((ex) => (
-            <button key={ex.name} className="btn btn-secondary btn-sm" onClick={() => loadExample(ex)} title={ex.name}>
+            <button key={ex.name} type="button" className="btn btn-secondary btn-sm" onClick={() => loadExample(ex)} title={ex.name}>
               {ex.name}
             </button>
           ))}
@@ -234,51 +238,65 @@ export default function NFAInput({
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 16 }}>
         <div>
-          <label className="label">States (Q) <span style={{ color: 'var(--error)' }}>*</span></label>
-          <input
-            className="input input-mono"
-            placeholder="q0, q1, q2"
-            value={statesStr}
-            onChange={(e) => { setStatesStr(e.target.value); setFieldErrors((p) => ({ ...p, states: false })); }}
-            style={fieldErrors['states'] ? errorStyle : undefined}
+          <TokenInput
+            id="nfa-states"
+            label={<>States (Q)</>}
+            value={states}
+            onChange={(val) => { setStates(val); setFieldErrors((p) => ({ ...p, states: false })); }}
+            placeholder="e.g., q0, q1…"
+            error={fieldErrors['states']}
+            required
           />
         </div>
         <div>
-          <label className="label">Alphabet (Σ) <span style={{ color: 'var(--error)' }}>*</span></label>
-          <input
-            className="input input-mono"
-            placeholder="a, b"
-            value={alphabetStr}
-            onChange={(e) => { setAlphabetStr(e.target.value); setFieldErrors((p) => ({ ...p, alphabet: false })); }}
-            style={fieldErrors['alphabet'] ? errorStyle : undefined}
+          <TokenInput
+            id="nfa-alphabet"
+            label={<>Alphabet (Σ)</>}
+            value={alphabet}
+            onChange={(val) => { setAlphabet(val); setFieldErrors((p) => ({ ...p, alphabet: false })); }}
+            placeholder="e.g., a, b…"
+            error={fieldErrors['alphabet']}
+            required
           />
         </div>
-        <div>
-          <label className="label">Start State (q₀) <span style={{ color: 'var(--error)' }}>*</span></label>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          <label htmlFor="nfa-startState" className="label" style={{ cursor: 'pointer', marginBottom: 0 }}>
+            Start State (q₀) <span style={{ color: 'var(--error)' }}>*</span>
+          </label>
           <input
+            id="nfa-startState"
+            name="nfa-startState"
+            autoComplete="off"
+            spellCheck={false}
             className="input input-mono"
-            placeholder="q0"
+            placeholder="e.g., q0…"
             value={startState}
             onChange={(e) => { setStartState(e.target.value.trim()); setFieldErrors((p) => ({ ...p, startState: false })); }}
+            onKeyDown={handleInputKeyDown}
             style={fieldErrors['startState'] ? errorStyle : undefined}
           />
+          {typeof fieldErrors['startState'] === 'string' && (
+            <span style={{ fontSize: '12px', color: 'var(--error)' }}>{fieldErrors['startState']}</span>
+          )}
         </div>
         <div>
-          <label className="label">Accept States (F)</label>
-          <input
-            className="input input-mono"
-            placeholder="q2"
-            value={acceptStatesStr}
-            onChange={(e) => { setAcceptStatesStr(e.target.value); setFieldErrors((p) => ({ ...p, acceptStates: false })); }}
-            style={fieldErrors['acceptStates'] ? { borderColor: 'var(--warning)' } : undefined}
+          <TokenInput
+            id="nfa-acceptStates"
+            label={<>Accept States (F)</>}
+            value={acceptStates}
+            onChange={(val) => { setAcceptStates(val); setFieldErrors((p) => ({ ...p, acceptStates: false })); }}
+            placeholder="e.g., q2…"
+            error={fieldErrors['acceptStates']}
           />
         </div>
       </div>
 
       {/* Epsilon toggle */}
       <div style={{ marginBottom: 16 }}>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
+        <label htmlFor="nfa-epsilon" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13 }}>
           <input
+            id="nfa-epsilon"
+            name="nfa-epsilon"
             type="checkbox"
             checked={hasEpsilon}
             onChange={(e) => setHasEpsilon(e.target.checked)}
@@ -288,13 +306,13 @@ export default function NFAInput({
         </label>
       </div>
 
-      {/* Transition Table — NFA style (multiple targets) */}
+      {/* Transition Table */}
       {states.length > 0 && alphabet.length > 0 && (
         <div style={{ marginBottom: 16 }}>
           <label className="label">
             Transition Function (δ) <span style={{ color: 'var(--error)' }}>*</span>
             <span style={{ fontWeight: 400, fontSize: 11, color: 'var(--text-muted)', marginLeft: 8 }}>
-              Pisahkan target dengan koma untuk multi-target. Kosongkan jika tidak ada transisi.
+              Pisahkan target dengan koma. Kosongkan jika ∅.
             </span>
           </label>
           <table className="transition-table">
@@ -311,20 +329,32 @@ export default function NFAInput({
                   <td>
                     <span className="mono" style={{ fontWeight: 600 }}>
                       {state === startState && '→ '}
-                      {acceptStatesStr.split(',').map((s) => s.trim()).includes(state) && '* '}
+                      {acceptStates.includes(state) && '* '}
                       {state}
                     </span>
                   </td>
-                  {allSymbols.map((sym) => (
-                    <td key={sym}>
-                      <input
-                        placeholder="∅"
-                        value={transitions[state]?.[sym] ?? ''}
-                        onChange={(e) => updateTransition(state, sym, e.target.value)}
-                        style={{ minWidth: 70 }}
-                      />
-                    </td>
-                  ))}
+                  {allSymbols.map((sym) => {
+                    const raw = transitions[state]?.[sym] ?? '';
+                    const targets = raw.split(',').map((s) => s.trim()).filter(Boolean);
+                    const invalidTargets = targets.filter((t) => !states.includes(t));
+                    const err = invalidTargets.length > 0 ? true : false;
+                    
+                    return (
+                      <td key={sym}>
+                        <input
+                          id={`nfa-trans-${state}-${sym}`}
+                          name={`nfa-trans-${state}-${sym}`}
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder="∅"
+                          value={transitions[state]?.[sym] ?? ''}
+                          onChange={(e) => updateTransition(state, sym, e.target.value)}
+                          onKeyDown={handleInputKeyDown}
+                          style={err ? { borderColor: 'var(--error)', color: 'var(--error)', boxShadow: '0 0 0 2px var(--error-glow)' } : { minWidth: 70 }}
+                        />
+                      </td>
+                    );
+                  })}
                 </tr>
               ))}
             </tbody>
@@ -332,25 +362,25 @@ export default function NFAInput({
         </div>
       )}
 
-      {/* Errors */}
+      {/* Global Errors / Warnings */}
       {errors.length > 0 && (
-        <div style={{ padding: '12px 14px', background: 'var(--error-glow)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--error)', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: '12px 14px', background: 'var(--error-glow)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(239, 68, 68, 0.3)', color: 'var(--error)', fontSize: 13, marginBottom: 12 }} aria-live="polite">
+          <div style={{ fontWeight: 600, marginBottom: 4 }}>Terdapat error:</div>
           {errors.map((e, i) => (
             <div key={i} style={{ marginBottom: i < errors.length - 1 ? 4 : 0 }}>• {e}</div>
           ))}
         </div>
       )}
 
-      {/* Warnings */}
       {warnings.length > 0 && errors.length === 0 && (
-        <div style={{ padding: '12px 14px', background: 'rgba(245, 158, 11, 0.08)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--warning)', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ padding: '12px 14px', background: 'rgba(245, 158, 11, 0.08)', borderRadius: 'var(--radius-sm)', border: '1px solid rgba(245, 158, 11, 0.3)', color: 'var(--warning)', fontSize: 13, marginBottom: 12 }} aria-live="polite">
           {warnings.map((w, i) => (
             <div key={i} style={{ marginBottom: i < warnings.length - 1 ? 4 : 0 }}>• {w}</div>
           ))}
         </div>
       )}
 
-      <button className="btn btn-primary" onClick={handleSubmit}>Set NFA</button>
+      <button type="button" className="btn btn-primary" onClick={handleSubmit}>Update NFA Configuration</button>
     </div>
   );
 }
